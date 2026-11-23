@@ -4118,6 +4118,36 @@ def test_chunksize_empty_dtypes(conn, request):
 @pytest.mark.parametrize("conn", all_connectable)
 @pytest.mark.parametrize("dtype_backend", [lib.no_default, "numpy_nullable"])
 @pytest.mark.parametrize("func", ["read_sql", "read_sql_query"])
+def test_chunksize_empty_result_index_col_parse_dates(
+    conn, request, func, dtype_backend
+):
+    # GH#72289 the empty first chunk must match the unchunked result
+    if "adbc" in conn:
+        request.applymarker(
+            pytest.mark.xfail(reason="chunksize argument NotImplemented with ADBC")
+        )
+    conn = request.getfixturevalue(conn)
+    df = pd.DataFrame({"a": [1], "d": ["2020-01-01"]})
+    df.to_sql(name="test", con=conn, index=False, if_exists="replace")
+
+    query = "SELECT * FROM test WHERE a > 5"
+    kwargs = {
+        "index_col": "a",
+        "parse_dates": ["d"],
+        "dtype_backend": dtype_backend,
+    }
+    expected = getattr(pd, func)(query, conn, **kwargs)
+    assert expected.index.name == "a"
+    assert expected["d"].dtype.kind == "M"
+
+    chunks = list(getattr(pd, func)(query, conn, chunksize=10, **kwargs))
+    assert len(chunks) == 1
+    tm.assert_frame_equal(chunks[0], expected)
+
+
+@pytest.mark.parametrize("conn", all_connectable)
+@pytest.mark.parametrize("dtype_backend", [lib.no_default, "numpy_nullable"])
+@pytest.mark.parametrize("func", ["read_sql", "read_sql_query"])
 def test_read_sql_dtype(conn, request, func, dtype_backend):
     # GH#50797
     conn = request.getfixturevalue(conn)
