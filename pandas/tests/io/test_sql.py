@@ -4145,6 +4145,33 @@ def test_chunksize_empty_result_index_col_parse_dates(
     tm.assert_frame_equal(chunks[0], expected)
 
 
+@pytest.mark.parametrize("conn", sqlalchemy_connectable)
+def test_read_sql_table_chunksize_empty_table(conn, request):
+    # GH#72289 the empty first chunk must match the unchunked result
+    conn = request.getfixturevalue(conn)
+    df = pd.DataFrame(
+        {
+            "i": pd.Series([], dtype="int64"),
+            "n": pd.Series([], dtype="int64"),
+            "f": pd.Series([], dtype="float64"),
+            "d": pd.Series([], dtype="datetime64[ns]"),
+        }
+    )
+    df.to_sql(name="test_empty", con=conn, index=False, if_exists="replace")
+
+    kwargs = {"index_col": "i", "parse_dates": ["d"]}
+    expected = read_sql_table("test_empty", conn, **kwargs)
+    assert expected.index.name == "i"
+    assert expected.index.dtype == "int64"
+    assert expected["n"].dtype == "int64"
+    assert expected["f"].dtype == "float64"
+    assert expected["d"].dtype.kind == "M"
+
+    chunks = list(read_sql_table("test_empty", conn, chunksize=10, **kwargs))
+    assert len(chunks) == 1
+    tm.assert_frame_equal(chunks[0], expected)
+
+
 @pytest.mark.parametrize("conn", all_connectable)
 @pytest.mark.parametrize("dtype_backend", [lib.no_default, "numpy_nullable"])
 @pytest.mark.parametrize("func", ["read_sql", "read_sql_query"])

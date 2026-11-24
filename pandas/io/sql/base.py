@@ -466,13 +466,11 @@ class SQLTable(PandasObject):
         with exit_stack:
             while True:
                 data = result.fetchmany(chunksize)
-                if not data:
-                    if not has_read_data:
-                        yield DataFrame.from_records(
-                            [], columns=columns, coerce_float=coerce_float
-                        )
+                if not data and has_read_data:
                     break
 
+                # an empty first chunk is built like any other, so that it
+                # matches the unchunked result (GH#72289)
                 has_read_data = True
                 self.frame = _convert_arrays_to_dataframe(
                     data, columns, coerce_float, dtype_backend
@@ -486,6 +484,9 @@ class SQLTable(PandasObject):
                     self.frame = self.frame.set_index(self.index)
 
                 yield self.frame
+
+                if not data:
+                    break
 
     def read(
         self,
